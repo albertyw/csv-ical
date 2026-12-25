@@ -1,6 +1,7 @@
 import datetime
 import tempfile
 import unittest
+from zoneinfo import ZoneInfo
 
 from icalendar import Calendar
 from syspath import get_git_root
@@ -109,6 +110,52 @@ class TestConvert(unittest.TestCase):
             timed.decoded('DTSTART').utcoffset(), datetime.timedelta(hours=2),
         )
         self.assertEqual(len(parsed.walk('VTIMEZONE')), 1)
+
+    def test_make_ical_preserves_existing_timezones(self) -> None:
+        start = datetime.datetime(
+            2026, 9, 22, 10, 0, tzinfo=ZoneInfo('America/New_York'),
+        )
+        end = datetime.datetime(
+            2026, 9, 22, 15, 0, tzinfo=datetime.timezone.utc,
+        )
+        self.convert.csv_data = [['Timed', start, end, '', '']]
+
+        calendar = self.convert.make_ical(CSV_CONFIGS)
+        parsed = Calendar.from_ical(calendar.to_ical())
+        event = parsed.walk('VEVENT')[0]
+
+        self.assertEqual(event.decoded('DTSTART'), start)
+        self.assertEqual(event.decoded('DTEND'), end)
+        self.assertEqual(event['DTSTART'].params['TZID'], 'America/New_York')
+        self.assertEqual(
+            event.decoded('DTSTART').utcoffset(), datetime.timedelta(hours=-4),
+        )
+        self.assertNotIn('TZID', event['DTEND'].params)
+        self.assertEqual(event['DTEND'].to_ical(), b'20260922T150000Z')
+        self.assertEqual(
+            [tz['TZID'] for tz in parsed.walk('VTIMEZONE')],
+            ['America/New_York'],
+        )
+
+    def test_make_ical_localizes_only_naive_datetimes(self) -> None:
+        start = datetime.datetime(2026, 9, 22, 10, 0)
+        end = datetime.datetime(
+            2026, 9, 22, 9, 0, tzinfo=datetime.timezone.utc,
+        )
+        self.convert.csv_data = [['Mixed', start, end, '', '']]
+
+        calendar = self.convert.make_ical(CSV_CONFIGS)
+        parsed = Calendar.from_ical(calendar.to_ical())
+        event = parsed.walk('VEVENT')[0]
+
+        self.assertEqual(event['DTSTART'].params['TZID'], 'Europe/Madrid')
+        self.assertEqual(
+            event.decoded('DTSTART'), start.replace(
+                tzinfo=ZoneInfo('Europe/Madrid'),
+            ),
+        )
+        self.assertEqual(event.decoded('DTEND'), end)
+        self.assertNotIn('TZID', event['DTEND'].params)
 
     def test_make_csv_vevent(self) -> None:
         self.convert.read_ical(EXAMPLE_ICS)

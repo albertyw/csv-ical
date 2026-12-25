@@ -21,6 +21,13 @@ pip install csv-ical
 
 See the example files.
 
+The `TIMEZONE` setting applies only to naive datetimes. Existing timezones on
+aware datetimes are left unchanged, and all-day dates remain dates.
+
+This changes the previous behavior of replacing an aware datetime's timezone
+with `TIMEZONE`. If you relied on that behavior, explicitly replace the
+datetime's timezone before passing it to `make_ical()`.
+
 ## Development
 
 ```bash

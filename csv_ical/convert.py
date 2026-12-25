@@ -92,7 +92,10 @@ class Convert():
                 config_tz = ZoneInfo(csv_configs['TIMEZONE'])
                 for column in ('CSV_START_DATE', 'CSV_END_DATE'):
                     value = row[csv_configs[column]]
-                    if isinstance(value, datetime.datetime):
+                    if (
+                        isinstance(value, datetime.datetime)
+                        and value.utcoffset() is None
+                    ):
                         row[csv_configs[column]] = value.replace(tzinfo=config_tz)
             event.add('dtstart', row[csv_configs['CSV_START_DATE']])
             event.add('dtend', row[csv_configs['CSV_END_DATE']])
