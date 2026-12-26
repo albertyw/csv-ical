@@ -1,6 +1,17 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+ - Breaking change: `TIMEZONE` now applies only to naive datetimes. Aware
+   datetimes keep their existing timezone. If you relied on the previous
+   replacement behavior, explicitly replace the datetime's timezone before
+   passing it to `make_ical()`.
+ - Preserve numeric timezone offsets in iCal output and allow repeated
+   conversions with different timezones without changing the input rows.
+
+
 v2.2.1 (2026-11-22)
 -------------------
 

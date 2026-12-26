@@ -7,10 +7,10 @@ import csv
 import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
-from typing import Any, List, Optional, TypedDict, Union
+from typing import Any, Dict, List, Optional, TypedDict, Union
 from uuid import uuid4
 
-from icalendar import Calendar, Event
+from icalendar import Calendar, Event, Timezone
 
 
 class Config(TypedDict):
@@ -85,26 +85,53 @@ class Convert():
         """ Make iCal entries """
         csv_configs = self._generate_configs_from_default(csv_configs)
         self.cal = Calendar()
+        fixed_offsets: Dict[str, datetime.timezone] = {}
+        numeric_offsets: Dict[str, datetime.timezone] = {}
         for row in self.csv_data:
             event = Event()
             event.add('summary', row[csv_configs['CSV_NAME']])
+            start = row[csv_configs['CSV_START_DATE']]
+            end = row[csv_configs['CSV_END_DATE']]
             if csv_configs['TIMEZONE']:
                 config_tz = ZoneInfo(csv_configs['TIMEZONE'])
-                for column in ('CSV_START_DATE', 'CSV_END_DATE'):
-                    value = row[csv_configs[column]]
-                    if (
-                        isinstance(value, datetime.datetime)
-                        and value.utcoffset() is None
-                    ):
-                        row[csv_configs[column]] = value.replace(tzinfo=config_tz)
-            event.add('dtstart', row[csv_configs['CSV_START_DATE']])
-            event.add('dtend', row[csv_configs['CSV_END_DATE']])
+                if isinstance(start, datetime.datetime) and start.utcoffset() is None:
+                    start = start.replace(tzinfo=config_tz)
+                if isinstance(end, datetime.datetime) and end.utcoffset() is None:
+                    end = end.replace(tzinfo=config_tz)
+            event.add('dtstart', start)
+            event.add('dtend', end)
+            for prop, value in (('dtstart', start), ('dtend', end)):
+                if (
+                    isinstance(value, datetime.datetime)
+                    and isinstance(value.tzinfo, datetime.timezone)
+                ):
+                    tzid = value.tzinfo.tzname(None)
+                    if tzid != 'UTC':
+                        numeric_tzid = datetime.timezone(
+                            value.tzinfo.utcoffset(None),
+                        ).tzname(None)
+                        if numeric_tzid != 'UTC' and tzid in (
+                            numeric_tzid, numeric_tzid[3:],
+                        ):
+                            # Avoid IANA aliases in older icalendar versions.
+                            event[prop].params['TZID'] = tzid
+                            numeric_offsets[tzid] = value.tzinfo
+                        else:
+                            fixed_offsets[tzid] = value.tzinfo
             event.add('description', row[csv_configs['CSV_DESCRIPTION']])
             event.add('location', row[csv_configs['CSV_LOCATION']])
             event.add('uid', uuid4().hex)
             event.add('dtstamp', datetime.datetime.now())
             self.cal.add_component(event)
+        # Older readers need numeric timezone definitions before their use.
+        for tzid, tzinfo in numeric_offsets.items():
+            self.cal.subcomponents.insert(0, Timezone.from_tzinfo(tzinfo, tzid))
         self.cal.add_missing_timezones()
+        # The library cannot infer fixed offsets from otherwise unknown TZIDs.
+        missing_tzids = self.cal.get_missing_tzids()
+        for tzid, tzinfo in fixed_offsets.items():
+            if tzid in missing_tzids:
+                self.cal.add_component(Timezone.from_tzinfo(tzinfo, tzid))
         return self.cal
 
     def make_csv(self) -> None:
