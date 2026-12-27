@@ -1,6 +1,7 @@
 import datetime
 import tempfile
 import unittest
+from zoneinfo import ZoneInfo
 
 from icalendar import Calendar
 from syspath import get_git_root
@@ -109,6 +110,200 @@ class TestConvert(unittest.TestCase):
             timed.decoded('DTSTART').utcoffset(), datetime.timedelta(hours=2),
         )
         self.assertEqual(len(parsed.walk('VTIMEZONE')), 1)
+
+    def test_make_ical_preserves_existing_timezones(self) -> None:
+        start = datetime.datetime(
+            2026, 9, 22, 10, 0, tzinfo=ZoneInfo('America/New_York'),
+        )
+        end = datetime.datetime(
+            2026, 9, 22, 15, 0, tzinfo=datetime.timezone.utc,
+        )
+        self.convert.csv_data = [['Timed', start, end, '', '']]
+
+        calendar = self.convert.make_ical(CSV_CONFIGS)
+        parsed = Calendar.from_ical(calendar.to_ical())
+        event = parsed.walk('VEVENT')[0]
+
+        self.assertEqual(event.decoded('DTSTART'), start)
+        self.assertEqual(event.decoded('DTEND'), end)
+        self.assertEqual(event['DTSTART'].params['TZID'], 'America/New_York')
+        self.assertEqual(
+            event.decoded('DTSTART').utcoffset(), datetime.timedelta(hours=-4),
+        )
+        self.assertNotIn('TZID', event['DTEND'].params)
+        self.assertEqual(event['DTEND'].to_ical(), b'20260922T150000Z')
+        self.assertEqual(
+            [tz['TZID'] for tz in parsed.walk('VTIMEZONE')],
+            ['America/New_York'],
+        )
+
+    def test_make_ical_localizes_only_naive_datetimes(self) -> None:
+        start = datetime.datetime(2026, 9, 22, 10, 0)
+        end = datetime.datetime(
+            2026, 9, 22, 9, 0, tzinfo=datetime.timezone.utc,
+        )
+        self.convert.csv_data = [['Mixed', start, end, '', '']]
+
+        calendar = self.convert.make_ical(CSV_CONFIGS)
+        parsed = Calendar.from_ical(calendar.to_ical())
+        event = parsed.walk('VEVENT')[0]
+
+        self.assertEqual(event['DTSTART'].params['TZID'], 'Europe/Madrid')
+        self.assertEqual(
+            event.decoded('DTSTART'), start.replace(
+                tzinfo=ZoneInfo('Europe/Madrid'),
+            ),
+        )
+        self.assertEqual(event.decoded('DTEND'), end)
+        self.assertNotIn('TZID', event['DTEND'].params)
+
+    def test_make_ical_repeated_timezone_does_not_mutate_rows(self) -> None:
+        start = datetime.datetime(2026, 9, 22, 10, 0)
+        end = datetime.datetime(2026, 9, 22, 11, 0)
+        self.convert.csv_data = [['Timed', start, end, '', '']]
+        other_configs = CSV_CONFIGS.copy()
+        other_configs['TIMEZONE'] = 'America/New_York'
+        no_timezone = CSV_CONFIGS.copy()
+        no_timezone['TIMEZONE'] = ''
+
+        first = Calendar.from_ical(self.convert.make_ical(CSV_CONFIGS).to_ical())
+        second = Calendar.from_ical(
+            self.convert.make_ical(other_configs).to_ical(),
+        )
+        third = Calendar.from_ical(
+            self.convert.make_ical(no_timezone).to_ical(),
+        )
+        first_event = first.walk('VEVENT')[0]
+        second_event = second.walk('VEVENT')[0]
+        third_event = third.walk('VEVENT')[0]
+        for prop, value in (('DTSTART', start), ('DTEND', end)):
+            self.assertEqual(first_event[prop].params['TZID'], 'Europe/Madrid')
+            self.assertEqual(
+                first_event.decoded(prop),
+                value.replace(tzinfo=ZoneInfo('Europe/Madrid')),
+            )
+            self.assertEqual(
+                second_event[prop].params['TZID'], 'America/New_York',
+            )
+            self.assertEqual(
+                second_event.decoded(prop),
+                value.replace(tzinfo=ZoneInfo('America/New_York')),
+            )
+            self.assertNotIn('TZID', third_event[prop].params)
+            self.assertEqual(third_event.decoded(prop), value)
+        self.assertEqual(self.convert.csv_data, [['Timed', start, end, '', '']])
+
+    def test_make_ical_preserves_numeric_timezone_offsets(self) -> None:
+        start = datetime.datetime.fromisoformat('2026-09-22T10:00:00+02:00')
+        end = datetime.datetime.fromisoformat('2026-09-22T11:00:00-03:30')
+        utc = datetime.datetime(2026, 9, 22, 15, 0, tzinfo=datetime.timezone.utc)
+        repeat = start + datetime.timedelta(days=1)
+        named = datetime.datetime(
+            2026, 9, 22, 10, 0, tzinfo=ZoneInfo('America/New_York'),
+        )
+        short = datetime.datetime(
+            2026, 9, 22, 10, 0,
+            tzinfo=datetime.timezone(datetime.timedelta(hours=5, minutes=30), '+05:30'),
+        )
+        rows = [
+            ['Fixed', start, end, '', ''],
+            ['Repeat', repeat, utc, '', ''],
+            ['Named', named, utc, '', ''],
+            ['Short numeric label', short, utc, '', ''],
+        ]
+        self.convert.csv_data = [row.copy() for row in rows]
+        expected_times = [(start, end), (repeat, utc), (named, utc), (short, utc)]
+        numeric_tzids = ['UTC+02:00', 'UTC-03:30', '+05:30']
+        no_timezone = CSV_CONFIGS.copy()
+        no_timezone['TIMEZONE'] = ''
+        for configs in (CSV_CONFIGS, no_timezone):
+            with self.subTest(timezone=configs['TIMEZONE']):
+                calendar = self.convert.make_ical(configs)
+                for _ in range(2):
+                    calendar = Calendar.from_ical(calendar.to_ical())
+                    self.assertCountEqual(
+                        [tz['TZID'] for tz in calendar.walk('VTIMEZONE')],
+                        [*numeric_tzids, 'America/New_York'],
+                    )
+                    components = [
+                        c['TZID'] if c.name == 'VTIMEZONE' else c.name
+                        for c in calendar.subcomponents
+                    ]
+                    for tzid in numeric_tzids:
+                        self.assertLess(
+                            components.index(tzid), components.index('VEVENT'),
+                        )
+                    events = calendar.walk('VEVENT')
+                    self.assertEqual(len(events), len(expected_times))
+                    for i, (expected_start, expected_end) in enumerate(expected_times):
+                        event = events[i]
+                        for prop, value in (
+                            ('DTSTART', expected_start), ('DTEND', expected_end),
+                        ):
+                            self.assertEqual(event.decoded(prop), value)
+                            self.assertEqual(
+                                event.decoded(prop).utcoffset(), value.utcoffset(),
+                            )
+                    fixed, repeated, named_event, short_event = events
+                    self.assertEqual(fixed['DTSTART'].params['TZID'], 'UTC+02:00')
+                    self.assertEqual(fixed['DTEND'].params['TZID'], 'UTC-03:30')
+                    self.assertEqual(
+                        repeated['DTSTART'].params['TZID'], 'UTC+02:00',
+                    )
+                    self.assertEqual(
+                        named_event['DTSTART'].params['TZID'], 'America/New_York',
+                    )
+                    self.assertEqual(
+                        short_event['DTSTART'].params['TZID'], '+05:30',
+                    )
+                    self.assertNotIn('TZID', repeated['DTEND'].params)
+                    self.assertEqual(
+                        repeated['DTEND'].to_ical(), b'20260922T150000Z',
+                    )
+        self.assertEqual(self.convert.csv_data, rows)
+
+    def test_make_ical_does_not_duplicate_known_timezone(self) -> None:
+        start = datetime.datetime(
+            2026, 9, 22, 10, 0,
+            tzinfo=datetime.timezone(datetime.timedelta(0), 'GMT'),
+        )
+        end = datetime.datetime(2026, 9, 22, 11, 0, tzinfo=datetime.timezone.utc)
+        self.convert.csv_data = [['Known fixed timezone', start, end, '', '']]
+
+        calendar = Calendar.from_ical(
+            self.convert.make_ical(CSV_CONFIGS).to_ical(),
+        )
+        event = calendar.walk('VEVENT')[0]
+        tzid = event['DTSTART'].params.get('TZID')
+        # Some icalendar releases serialize named zero offsets as UTC.
+        # If a TZID is emitted, its definition must occur only once.
+        self.assertEqual(
+            [tz['TZID'] for tz in calendar.walk('VTIMEZONE')], [tzid] if tzid else [],
+        )
+        self.assertEqual(event.decoded('DTSTART'), start)
+        self.assertEqual(event.decoded('DTEND'), end)
+
+    def test_make_ical_preserves_named_fixed_offset(self) -> None:
+        start = datetime.datetime(
+            2026, 9, 22, 10, 0,
+            tzinfo=datetime.timezone(
+                datetime.timedelta(hours=2), 'Custom fixed offset',
+            ),
+        )
+        end = datetime.datetime(2026, 9, 22, 11, 0, tzinfo=datetime.timezone.utc)
+        self.convert.csv_data = [['Named fixed offset', start, end, '', '']]
+
+        calendar = Calendar.from_ical(
+            self.convert.make_ical(CSV_CONFIGS).to_ical(),
+        )
+        event = calendar.walk('VEVENT')[0]
+        self.assertEqual(event.decoded('DTSTART'), start)
+        self.assertEqual(event.decoded('DTSTART').utcoffset(), start.utcoffset())
+        self.assertEqual(event.decoded('DTEND'), end)
+        self.assertEqual(
+            [tz['TZID'] for tz in calendar.walk('VTIMEZONE')],
+            [event['DTSTART'].params['TZID']],
+        )
 
     def test_make_csv_vevent(self) -> None:
         self.convert.read_ical(EXAMPLE_ICS)
