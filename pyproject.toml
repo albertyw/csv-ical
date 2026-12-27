@@ -36,7 +36,7 @@ test = [
     "syspath==3.0.9",         # Manipulating python paths
 
     # Types
-    "mypy==2.4.1",            # Static typing
+    "mypy==2.5.0",            # Static typing
 ]
 
 [project.urls]
