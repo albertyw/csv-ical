@@ -31,13 +31,9 @@ convert.read_csv(csv_file_location, csv_configs)
 # all-day events
 for row in convert.csv_data:
     start_date = row[csv_configs['CSV_START_DATE']]
-    row[csv_configs['CSV_START_DATE']] = datetime.strptime(
-        start_date, '%Y-%m-%d %H:%M:%S',
-    )
+    row[csv_configs['CSV_START_DATE']] = datetime.fromisoformat(start_date)
     end_date = row[csv_configs['CSV_END_DATE']]
-    row[csv_configs['CSV_END_DATE']] = datetime.strptime(
-        end_date, '%Y-%m-%d %H:%M:%S',
-    )
+    row[csv_configs['CSV_END_DATE']] = datetime.fromisoformat(end_date)
 
 # Create a calendar with one event per row
 convert.make_ical(csv_configs)
