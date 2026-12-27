@@ -32,7 +32,7 @@ dynamic = ["version", "readme"]
 test = [
     # Testing
     "coverage==7.18.0",       # Test coverage
-    "ruff==0.17.6",           # Python linting
+    "ruff==0.17.8",           # Python linting
     "syspath==3.0.9",         # Manipulating python paths
 
     # Types
