@@ -39,6 +39,19 @@ DEFAULT_CONFIG: Config = {
 }
 
 
+def _add_duration(
+    start: Union[datetime.date, datetime.datetime],
+    duration: datetime.timedelta,
+) -> Union[datetime.date, datetime.datetime]:
+    if isinstance(start, datetime.datetime) and start.tzinfo:
+        # Days are calendar time, but the rest is exact elapsed time
+        end = start + datetime.timedelta(days=duration.days)
+        return (
+            end.astimezone(datetime.timezone.utc)
+            + datetime.timedelta(seconds=duration.seconds)
+        ).astimezone(start.tzinfo)
+    return start + duration
+
 
 class Convert():
     def __init__(self) -> None:
@@ -139,12 +152,17 @@ class Convert():
         for event in self.cal.subcomponents:
             if event.name != 'VEVENT':
                 continue
-            dtstart = ''
+            dtstart: Union[str, datetime.date, datetime.datetime] = ''
             if event.get('DTSTART'):
                 dtstart = event.get('DTSTART').dt
-            dtend = ''
+            dtend: Union[str, datetime.date, datetime.datetime] = ''
             if event.get('DTEND'):
                 dtend = event.get('DTEND').dt
+            elif (
+                isinstance(dtstart, (datetime.date, datetime.datetime))
+                and event.get('DURATION')
+            ):
+                dtend = _add_duration(dtstart, event.get('DURATION').dt)
             row = [
                 event.get('SUMMARY'),
                 dtstart,

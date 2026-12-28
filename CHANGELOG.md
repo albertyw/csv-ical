@@ -10,6 +10,7 @@ Unreleased
    passing it to `make_ical()`.
  - Preserve numeric timezone offsets in iCal output and allow repeated
    conversions with different timezones without changing the input rows.
+ - Calculate the CSV end time from `DURATION` for events without a `DTEND`.
 
 
 v2.2.1 (2026-11-22)

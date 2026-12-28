@@ -323,6 +323,65 @@ class TestConvert(unittest.TestCase):
         self.convert.make_csv()
         self.assertEqual(self.convert.csv_data[0][2], '')
 
+    def test_make_csv_duration(self) -> None:
+        self.convert.read_ical(EXAMPLE_ICS)
+        event = self.convert.cal.subcomponents[0]
+        start = event.decoded('DTSTART')
+        del event['DTEND']
+        event.add('duration', datetime.timedelta(hours=1))
+        self.convert.make_csv()
+        self.assertEqual(
+            self.convert.csv_data[0][2], str(start + datetime.timedelta(hours=1)),
+        )
+
+    def test_make_csv_all_day_duration(self) -> None:
+        self.convert.cal = Calendar.from_ical(
+            'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n'
+            'DTSTART;VALUE=DATE:20210120\r\nDURATION:P2D\r\n'
+            'END:VEVENT\r\nEND:VCALENDAR\r\n',
+        )
+        self.convert.make_csv()
+        self.assertEqual(self.convert.csv_data[0][2], '2021-01-22')
+
+    def test_make_csv_duration_across_dst(self) -> None:
+        cases = [
+            # Hours, minutes, and seconds are exact elapsed time.
+            ('20260329T003000', 'PT3H', '2026-03-29 04:30:00+02:00'),
+            ('20261025T003000', 'PT3H', '2026-10-25 02:30:00+01:00'),
+            # Days and weeks are nominal calendar time.
+            ('20260328T120000', 'P1D', '2026-03-29 12:00:00+02:00'),
+            ('20260328T120000', 'P1DT1H', '2026-03-29 13:00:00+02:00'),
+        ]
+        for dtstart, duration, expected in cases:
+            with self.subTest(duration=duration):
+                self.convert = convert.Convert()
+                self.convert.cal = Calendar.from_ical(
+                    'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n'
+                    f'DTSTART;TZID=Europe/Paris:{dtstart}\r\n'
+                    f'DURATION:{duration}\r\n'
+                    'END:VEVENT\r\nEND:VCALENDAR\r\n',
+                )
+                self.convert.make_csv()
+                self.assertEqual(self.convert.csv_data[0][2], expected)
+
+    def test_make_csv_naive_duration(self) -> None:
+        self.convert.cal = Calendar.from_ical(
+            'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n'
+            'DTSTART:20260329T003000\r\nDURATION:PT3H\r\n'
+            'END:VEVENT\r\nEND:VCALENDAR\r\n',
+        )
+        self.convert.make_csv()
+        self.assertEqual(self.convert.csv_data[0][2], '2026-03-29 03:30:00')
+
+    def test_make_csv_duration_no_dtstart(self) -> None:
+        self.convert.read_ical(EXAMPLE_ICS)
+        event = self.convert.cal.subcomponents[0]
+        del event['DTSTART']
+        del event['DTEND']
+        event.add('duration', datetime.timedelta(hours=1))
+        self.convert.make_csv()
+        self.assertEqual(self.convert.csv_data[0][2], '')
+
     def test_save_ical(self) -> None:
         self.convert.read_ical(EXAMPLE_ICS)
         with tempfile.NamedTemporaryFile() as temp:
