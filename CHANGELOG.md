@@ -4,6 +4,8 @@ Changelog
 Unreleased
 ----------
 
+ - Allow `save_csv(utf8_bom=True)` to write a UTF-8 byte order mark for
+   Excel. `read_csv` now accepts files with or without a byte order mark.
  - Breaking change: `TIMEZONE` now applies only to naive datetimes. Aware
    datetimes keep their existing timezone. If you relied on the previous
    replacement behavior, explicitly replace the datetime's timezone before

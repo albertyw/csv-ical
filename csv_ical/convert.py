@@ -85,7 +85,7 @@ class Convert():
     ) -> List[List[Any]]:
         """ Read the csv file """
         csv_configs = self._generate_configs_from_default(csv_configs)
-        with open(csv_location, 'r', encoding='utf-8') as csv_file:
+        with open(csv_location, 'r', encoding='utf-8-sig') as csv_file:
             csv_reader = csv.reader(csv_file, delimiter=csv_configs['CSV_DELIMITER'])
             self.csv_data = list(csv_reader)
         self.csv_data = self.csv_data[csv_configs['HEADER_ROWS_TO_SKIP']:]
@@ -183,9 +183,12 @@ class Convert():
         self,
         csv_location: str,
         csv_delimiter: str = ',',
+        *,
+        utf8_bom: bool = False,
     ) -> None:
-        """ Save the csv to a file """
-        with open(csv_location, 'w', encoding='utf-8') as csv_handle:
+        """Save a UTF-8 CSV, optionally including a byte order mark for Excel."""
+        encoding = 'utf-8-sig' if utf8_bom else 'utf-8'
+        with open(csv_location, 'w', encoding=encoding, newline='') as csv_handle:
             writer = csv.writer(csv_handle, delimiter=csv_delimiter)
             for row in self.csv_data:
                 writer.writerow([r.strip() for r in row])

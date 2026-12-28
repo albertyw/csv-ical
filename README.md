@@ -21,6 +21,11 @@ pip install csv-ical
 
 See the example files.
 
+By default, `save_csv` writes UTF-8 without a byte order mark (BOM).
+If Excel displays accented or non-Latin characters incorrectly, use
+`convert.save_csv('events.csv', utf8_bom=True)` to help it detect UTF-8.
+`read_csv` accepts UTF-8 files with or without a BOM.
+
 ## Development
 
 ```bash

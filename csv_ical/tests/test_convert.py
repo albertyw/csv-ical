@@ -1,6 +1,7 @@
 import datetime
 import tempfile
 import unittest
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from icalendar import Calendar
@@ -55,6 +56,12 @@ class TestConvert(unittest.TestCase):
     def test_read_csv(self) -> None:
         self.convert.read_csv(EXAMPLE_CSV)
         self.assertNotEqual(self.convert.csv_data, [])
+
+    def test_read_csv_with_bom(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'events.csv'
+            path.write_bytes('"Отпуск, май",東京\r\n'.encode('utf-8-sig'))
+            self.assertEqual(self.convert.read_csv(path), [['Отпуск, май', '東京']])
 
     def test_make_ical(self) -> None:
         self.convert.read_csv(EXAMPLE_CSV)
@@ -391,3 +398,17 @@ class TestConvert(unittest.TestCase):
         self.convert.read_csv(EXAMPLE_CSV)
         with tempfile.NamedTemporaryFile() as temp:
             self.convert.save_csv(temp.name)
+
+    def test_save_csv_optional_bom(self) -> None:
+        rows = [['Отпуск', '東京'], ['Café', '台北']]
+        self.convert.csv_data = rows
+        expected = 'Отпуск;東京\r\nCafé;台北\r\n'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'events.csv'
+            self.convert.save_csv(str(path), ';')
+            self.assertEqual(path.read_bytes(), expected.encode('utf-8'))
+            self.convert.save_csv(str(path), ';', utf8_bom=True)
+            self.assertEqual(path.read_bytes(), expected.encode('utf-8-sig'))
+            config = CSV_CONFIGS.copy()
+            config['CSV_DELIMITER'] = ';'
+            self.assertEqual(self.convert.read_csv(path, config), rows)
