@@ -148,7 +148,8 @@ class Convert():
         return self.cal
 
     def make_csv(self) -> None:
-        """ Make CSV """
+        """Replace CSV data with the events in the current calendar."""
+        rows: List[List[Any]] = []
         for event in self.cal.subcomponents:
             if event.name != 'VEVENT':
                 continue
@@ -170,8 +171,8 @@ class Convert():
                 event.get('DESCRIPTION'),
                 event.get('LOCATION'),
             ]
-            row = [str(x) for x in row]
-            self.csv_data.append(row)
+            rows.append([str(x) for x in row])
+        self.csv_data = rows
 
     def save_ical(self, ical_location: str) -> None:
         """ Save the calendar instance to a file """

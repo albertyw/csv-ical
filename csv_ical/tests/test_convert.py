@@ -1,9 +1,11 @@
+import csv
 import datetime
 import tempfile
 import unittest
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from icalendar import Calendar
+from icalendar import Calendar, Event
 from syspath import get_git_root
 
 from csv_ical import convert
@@ -68,6 +70,36 @@ class TestConvert(unittest.TestCase):
         self.convert.read_ical(EXAMPLE_ICS)
         self.convert.make_csv()
         self.assertNotEqual(self.convert.csv_data, [])
+        rows = self.convert.csv_data.copy()
+        self.convert.make_csv()
+        self.assertEqual(self.convert.csv_data, rows)
+
+    def test_make_csv_exports_only_the_current_calendar(self) -> None:
+        stamp = datetime.datetime(2026, 5, 1, tzinfo=datetime.timezone.utc)
+        with tempfile.TemporaryDirectory() as directory:
+            for index, title in enumerate(('Morning session', 'Evening session')):
+                with self.subTest(title=title):
+                    event = Event()
+                    event.add('summary', title)
+                    event.add('uid', f'{index}@example.test')
+                    event.add('dtstamp', stamp)
+                    event.add('dtstart', datetime.date(2026, 5, 1))
+                    event.add('dtend', datetime.date(2026, 5, 2))
+                    calendar = Calendar()
+                    calendar.add('version', '2.0')
+                    calendar.add('prodid', '-//csv-ical test//EN')
+                    calendar.add_component(event)
+
+                    source = Path(directory) / f'{index}.ics'
+                    output = Path(directory) / f'{index}.csv'
+                    source.write_bytes(calendar.to_ical())
+                    self.convert.read_ical(source)
+                    self.convert.make_csv()
+                    self.convert.save_csv(str(output))
+
+                    with output.open(encoding='utf-8', newline='') as stream:
+                        titles = [row[0] for row in csv.reader(stream) if row]
+                    self.assertEqual(titles, [title])
 
     def test_make_ical_all_day_with_timezone(self) -> None:
         start = datetime.date(2026, 9, 22)
