@@ -1,6 +1,8 @@
 import datetime
 import tempfile
 import unittest
+from typing import Optional
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from icalendar import Calendar
@@ -68,6 +70,24 @@ class TestConvert(unittest.TestCase):
         self.convert.read_ical(EXAMPLE_ICS)
         self.convert.make_csv()
         self.assertNotEqual(self.convert.csv_data, [])
+
+    def test_make_ical_dtstamp_uses_utc(self) -> None:
+        class LocalClock(datetime.datetime):
+            @classmethod
+            def now(cls, tz: Optional[datetime.tzinfo] = None) -> 'LocalClock':
+                local = cls(
+                    2026, 9, 22, 2, 30,
+                    tzinfo=datetime.timezone(datetime.timedelta(hours=8)),
+                )
+                if tz is None:
+                    return local.replace(tzinfo=None)
+                return local.astimezone(tz)
+
+        self.convert.csv_data = [['Holiday', datetime.date(2026, 9, 23), '', '']]
+        with patch.object(datetime, 'datetime', LocalClock):
+            calendar = self.convert.make_ical()
+        event = Calendar.from_ical(calendar.to_ical()).walk('VEVENT')[0]
+        self.assertEqual(event['DTSTAMP'].to_ical(), b'20260921T183000Z')
 
     def test_make_ical_all_day_with_timezone(self) -> None:
         start = datetime.date(2026, 9, 22)

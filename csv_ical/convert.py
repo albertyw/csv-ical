@@ -134,7 +134,7 @@ class Convert():
             event.add('description', row[csv_configs['CSV_DESCRIPTION']])
             event.add('location', row[csv_configs['CSV_LOCATION']])
             event.add('uid', uuid4().hex)
-            event.add('dtstamp', datetime.datetime.now())
+            event.add('dtstamp', datetime.datetime.now(datetime.timezone.utc))
             self.cal.add_component(event)
         # Older readers need numeric timezone definitions before their use.
         for tzid, tzinfo in numeric_offsets.items():
