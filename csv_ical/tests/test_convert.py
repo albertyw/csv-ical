@@ -323,6 +323,15 @@ class TestConvert(unittest.TestCase):
         self.convert.make_csv()
         self.assertEqual(self.convert.csv_data[0][2], '')
 
+    def test_make_csv_missing_text_fields(self) -> None:
+        for prop, column in (('SUMMARY', 0), ('DESCRIPTION', 3), ('LOCATION', 4)):
+            with self.subTest(prop=prop):
+                self.convert = convert.Convert()
+                self.convert.read_ical(EXAMPLE_ICS)
+                self.convert.cal.subcomponents[0].pop(prop, None)
+                self.convert.make_csv()
+                self.assertEqual(self.convert.csv_data[0][column], '')
+
     def test_make_csv_duration(self) -> None:
         self.convert.read_ical(EXAMPLE_ICS)
         event = self.convert.cal.subcomponents[0]

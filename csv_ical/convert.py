@@ -164,11 +164,11 @@ class Convert():
             ):
                 dtend = _add_duration(dtstart, event.get('DURATION').dt)
             row = [
-                event.get('SUMMARY'),
+                event.get('SUMMARY', ''),
                 dtstart,
                 dtend,
-                event.get('DESCRIPTION'),
-                event.get('LOCATION'),
+                event.get('DESCRIPTION', ''),
+                event.get('LOCATION', ''),
             ]
             row = [str(x) for x in row]
             self.csv_data.append(row)
