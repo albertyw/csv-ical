@@ -11,6 +11,8 @@ Unreleased
  - Preserve numeric timezone offsets in iCal output and allow repeated
    conversions with different timezones without changing the input rows.
  - Calculate the CSV end time from `DURATION` for events without a `DTEND`.
+ - Leave CSV fields empty instead of writing `None` when an event has no summary,
+   description, or location.
 
 
 v2.2.1 (2026-11-22)
